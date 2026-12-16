@@ -1,3 +1,9 @@
+## [0.4.0](https://github.com/adamhl8/oxlint-plugin-package-boundaries/compare/v0.3.0..v0.4.0) - 2026-12-16
+
+### 🚀 Features
+
+- _(no-index-imports)_ add an allow option ([af40970](https://github.com/adamhl8/oxlint-plugin-package-boundaries/commit/af409700207d7f9e5a77aa2acc457c9fbc9ae5bb) by @adamhl8)
+
 ## [0.3.0](https://github.com/adamhl8/oxlint-plugin-package-boundaries/compare/v0.2.0..v0.3.0) - 2026-11-17
 
 ### 🚀 Features
