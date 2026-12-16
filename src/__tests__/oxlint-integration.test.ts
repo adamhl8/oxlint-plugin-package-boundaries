@@ -18,14 +18,19 @@ const RULE_PREFIX = "package-boundaries("
 const MUTUAL_FIX =
   "Pass the value in instead of importing it, move the module to the package it belongs to, or move what both need into a package beside them."
 
+/** Options for some of the plugin's rules, keyed by the rule's name without the plugin prefix. */
+type RuleOptions = Record<string, unknown[]>
+
 /**
  * Lints a copy of the fixture project with the built plugin, every rule on, and `settings` under `package-boundaries`.
  * Lint a copy, because the config file has to sit beside the project.
  */
-const runOxlint = async (settings: Record<string, unknown> = {}, format = "unix") => {
+const runOxlint = async (settings: Record<string, unknown> = {}, format = "unix", ruleOptions: RuleOptions = {}) => {
   const directory = await makeTempDir()
   await cp(PROJECT_DIRECTORY, directory, { recursive: true })
-  const rules = Object.fromEntries(Object.keys(plugin.rules).map((rule) => [`package-boundaries/${rule}`, "error"]))
+  const rules = Object.fromEntries(
+    Object.keys(plugin.rules).map((rule) => [`package-boundaries/${rule}`, ["error", ...(ruleOptions[rule] ?? [])]]),
+  )
   const config = { jsPlugins: [PLUGIN_PATH], rules, settings: { "package-boundaries": settings } }
   await bun.write(path.join(directory, ".oxlintrc.json"), JSON.stringify(config))
 
@@ -35,8 +40,11 @@ const runOxlint = async (settings: Record<string, unknown> = {}, format = "unix"
 }
 
 /** Returns the plugin's diagnostics for the fixture project, one line each, sorted. */
-const lintFixture = async (settings: Record<string, unknown> = {}): Promise<string[]> => {
-  const output = await runOxlint(settings)
+const lintFixture = async (
+  settings: Record<string, unknown> = {},
+  ruleOptions: RuleOptions = {},
+): Promise<string[]> => {
+  const output = await runOxlint(settings, "unix", ruleOptions)
   return output
     .text()
     .split("\n")
@@ -61,6 +69,7 @@ describe("the plugin in oxlint", () => {
       `src/lib/greet.ts:1:1: 'app/helper.ts' is in package 'app', which imports 'lib' at runtime: 'app/uses-lib.ts' imports 'lib/lib.ts'. ${MUTUAL_FIX} [Error/package-boundaries(no-mutual-imports)]`,
       "src/lib/lib-types.ts:1:1: 'lib/lib-types.ts' repeats its folder's name. Drop it from the file name: 'lib/types.ts'. [Error/package-boundaries(no-folder-name-prefix)]",
       "src/lib/lib.ts:1:1: 'lib/lib.ts' is named after its folder. Move it beside the folder as 'lib.ts', or rename it for what it holds. [Error/package-boundaries(no-folder-named-modules)]",
+      "src/uses-lib-index.ts:1:1: 'lib/index.ts' is an entry point. Import from the module that declares what you need. [Error/package-boundaries(no-index-imports)]",
     ])
   })
 
@@ -78,6 +87,31 @@ describe("the plugin in oxlint", () => {
       "src/app/__tests__/helper.test.ts:1:1: 'app/__tests__/helper.test.ts' is a test outside a 'tests' folder. Move it into the 'tests' folder beside the module it tests. [Error/package-boundaries(require-tests-folder)]",
       "src/app/__tests__/setup.ts:1:1: 'index.ts' is an entry point. Import from the module that declares what you need. [Error/package-boundaries(no-index-imports)]",
     ])
+  })
+
+  it("should allow importing the index modules the allow option lists, and report every other", async () => {
+    const diagnostics = await lintFixture({}, { "no-index-imports": [{ allow: ["index.ts"] }] })
+
+    expect(diagnostics.filter((line) => line.includes("(no-index-imports)"))).toStrictEqual([
+      "src/uses-lib-index.ts:1:1: 'lib/index.ts' is an entry point. Import from the module that declares what you need. [Error/package-boundaries(no-index-imports)]",
+    ])
+  })
+
+  it.each([
+    [
+      "an allow entry that isn't an index module",
+      { allow: ["index.ts", "utils.ts"] },
+      "The package-boundaries/no-index-imports option 'allow' must list index modules, like 'index.ts', but 'utils.ts' isn't one.",
+    ],
+    [
+      "an option the schema refuses",
+      { allow: "index.ts" },
+      "Options validation failed for rule 'package-boundaries/no-index-imports'",
+    ],
+  ])("should fail the lint for %s", async (_, options, message) => {
+    const output = await runOxlint({}, "json", { "no-index-imports": [options] })
+
+    expect([output.exitCode, output.text().includes(message)]).toStrictEqual([1, true])
   })
 
   it("should fail the lint, naming the setting, for a setting it can't use", async () => {

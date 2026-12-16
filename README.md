@@ -51,7 +51,7 @@ src/
 - Shared code lives in the nearest package that holds every module that uses it. Any module inside that package may import it, as long as the shared code doesn't use the importer's own package.
 - Modules in the same package may import each other. A cycle among them is the only runtime hazard, and oxlint's [`import/no-cycle`](https://oxc.rs/docs/guide/usage/linter/rules/import/no-cycle) reports it, so turn that rule on too.
 - Two sibling packages depend on each other in one direction at runtime. Types may go both ways.
-- An `index` file is an entry point, the only place re-exports belong. Code imports each name from the module that declares it.
+- An `index` file is an entry point, the only place re-exports belong. Code imports each name from the module that declares it, unless a part of the project is meant to use only the entry point (see [`no-index-imports`](#no-index-imports)).
 - Each module is named for what it holds. A module never takes its folder's name, and a file inside a folder drops it: `file/write.ts`, not `file/file-write.ts`.
 - A test lives in the `__tests__/` folder beside the module it tests.
 
@@ -131,6 +131,21 @@ An `index` file is an entry point that re-exports what other modules declare. Im
 import type { App } from "#app.ts" // ok: the module that declares it
 import type { App } from "#index.ts" // error: `index.ts` is an entry point
 ```
+
+Some code is meant to be built only on the package's public surface, like integrations a package ships that should use only what its entry point exports, the same as a user's own. For that code, the `allow` option lists the index modules a file may import, as paths relative to the `root` setting, like `index.ts` for `src/index.ts`. They're matched exactly. Set it in an override for the files that may import them, so the rule stays as it is everywhere else, and those files still can't import any other index:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["src/integrations/**"],
+      "rules": { "package-boundaries/no-index-imports": ["error", { "allow": ["index.ts"] }] }
+    }
+  ]
+}
+```
+
+`allow` defaults to `[]`. An entry that isn't an index module, like `utils.ts`, fails the lint.
 
 ### `no-folder-named-modules`
 
